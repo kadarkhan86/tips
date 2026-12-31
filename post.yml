@@ -1,0 +1,53 @@
+name: Instagram auto post
+on:
+  schedule:
+    - cron: "7 13 * * *"   # roz lagbhag 6:37 PM IST
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Instagram par post karna hai? (off = sirf preview)"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency: instagram-post
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    env:
+      HANDLE: ${{ vars.HANDLE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-core libfribidi0
+          pip install -r requirements.txt
+      - name: Post banao
+        run: python bot.py make
+        env:
+          GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview
+          path: out/
+      - name: Images repo mein daalo
+        if: github.event_name == 'schedule' || inputs.publish
+        run: |
+          git config user.name "post-bot"
+          git config user.email "post-bot@users.noreply.github.com"
+          DIR="media/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          mkdir -p "$DIR" && cp out/*.jpg "$DIR/"
+          git add "$DIR" && git commit -m "media" && git push
+          echo "MEDIA_BASE_URL=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/$(git rev-parse HEAD)/$DIR" >> "$GITHUB_ENV"
+      - name: Instagram par post karo
+        if: github.event_name == 'schedule' || inputs.publish
+        run: python bot.py publish
+        env:
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+      - name: History save karo
+        if: github.event_name == 'schedule' || inputs.publish
+        run: git add history.json && git commit -m "history" && git push
